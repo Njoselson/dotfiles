@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Retry starting a GCE instance until it succeeds (handles stockouts).
+# Usage: gcp-vm-start INSTANCE PROJECT ZONE [INTERVAL_SECS]
+set -euo pipefail
+
+instance="${1:?Usage: gcp-vm-start INSTANCE PROJECT ZONE [INTERVAL]}"
+project="${2:?}"
+zone="${3:?}"
+interval="${4:-60}"
+attempt=0
+
+while true; do
+    attempt=$((attempt + 1))
+    echo "[$(date '+%H:%M:%S')] Attempt $attempt: starting $instance..."
+    if gcloud compute instances start "$instance" --project "$project" --zone "$zone" 2>&1; then
+        echo "✓ $instance is running."
+        exit 0
+    fi
+    echo "  Retrying in ${interval}s..."
+    sleep "$interval"
+done
