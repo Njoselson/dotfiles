@@ -398,35 +398,82 @@ if [ -d "$DEV_STANDARDS" ]; then
     done
 fi
 
-# Claude Code user settings: merge read-only permissions into ~/.claude/settings.json
+# Claude Code settings: replace permissions from source-of-truth files.
+# Subagents only see project .claude/settings.json, not user-level, so both need
+# the allowlist. Source of truth:
+#   claude-permissions.json        → read-only, goes into user AND project settings
+#   claude-project-permissions.json → write-capable, goes into project settings ONLY
+# Full architecture: vault's 4. 🧠 Knowledge/Claude Code - Permission Architecture.md
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 echo "  Permissions:"
 if [ ! -f "$CLAUDE_SETTINGS" ]; then
     echo '{}' > "$CLAUDE_SETTINGS"
 fi
-# The read-only allowlist itself lives in the vault, not here: dispatch.sh needs
-# the same list, and a second copy in this file would drift from it silently.
-# The merge is additive — machine-local rules in settings.json are never removed.
 PERMS_FILE="$VAULT_DIR/system/claude-permissions.json"
+PROJECT_PERMS_FILE="$VAULT_DIR/system/claude-project-permissions.json"
 if [ ! -f "$PERMS_FILE" ]; then
     echo "    SKIP: $PERMS_FILE not found (vault not cloned yet?)"
 else
-    python3 -c "
+    replace_claude_perms() {
+        local target="$1"
+        shift
+        [ -f "$target" ] || return 0
+        python3 -c "
 import json, sys
-path, perms_file = sys.argv[1:3]
-with open(perms_file) as f:
-    perms = json.load(f)['allow']
+target_path = sys.argv[1]
+perm_files = sys.argv[2:]
+combined = []
+seen = set()
+for pf in perm_files:
+    with open(pf) as f:
+        for p in json.load(f)['allow']:
+            if p not in seen:
+                combined.append(p)
+                seen.add(p)
+with open(target_path) as f:
+    cfg = json.load(f)
+old = cfg.setdefault('permissions', {}).get('allow', [])
+cfg['permissions']['allow'] = combined
+with open(target_path, 'w') as f:
+    json.dump(cfg, f, indent=2)
+    f.write('\n')
+added = len(seen - set(old))
+removed = len(set(old) - seen)
+print(f'    {target_path}: {len(combined)} permissions ({added} added, {removed} removed)')
+" "$target" "$@"
+    }
+    replace_claude_perms "$CLAUDE_SETTINGS" "$PERMS_FILE"
+    if [ -f "$PROJECT_PERMS_FILE" ]; then
+        replace_claude_perms "$VAULT_DIR/.claude/settings.json" "$PERMS_FILE" "$PROJECT_PERMS_FILE"
+    else
+        replace_claude_perms "$VAULT_DIR/.claude/settings.json" "$PERMS_FILE"
+    fi
+fi
+
+# Claude Code additionalDirectories: allow cd into common work paths.
+# Uses $HOME so paths are correct on any machine.
+echo "  Additional directories:"
+python3 -c "
+import json, sys, os
+path = sys.argv[1]
+home = os.path.expanduser('~')
+desired = [
+    os.path.join(home, d) for d in
+    ['code', 'tmp', 'dotfiles', 'github', 'Documents', 'Desktop', 'Downloads']
+]
 with open(path) as f:
     cfg = json.load(f)
-allow = cfg.setdefault('permissions', {}).setdefault('allow', [])
-added = [p for p in perms if p not in allow]
-allow.extend(added)
+dirs = cfg.setdefault('permissions', {}).setdefault('additionalDirectories', [])
+added = [d for d in desired if d not in dirs]
+if not added:
+    print('    already up to date')
+    sys.exit(0)
+dirs.extend(added)
 with open(path, 'w') as f:
     json.dump(cfg, f, indent=2)
     f.write('\n')
-print(f'    {len(added)} new permissions added, {len(allow)} total')
-" "$CLAUDE_SETTINGS" "$PERMS_FILE"
-fi
+print(f'    {len(added)} directories added ({len(dirs)} total)')
+" "$CLAUDE_SETTINGS"
 
 # Claude Code hooks shipped from dotfiles: pairs of "hook type:script name".
 # Path differs by layout: the symlink layout keeps dotfiles at ~/dotfiles, so

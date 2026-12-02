@@ -80,14 +80,17 @@ for vault in "$HOME/obsidian" "$HOME/Documents/obsidian"; do
     fi
 done
 
-# Re-run the permissions merge after pulling
+# Re-run the permissions merge after pulling.
+# Merges into user settings AND project settings (subagents only see project).
 perms=""
 for vault in "$HOME/obsidian" "$HOME/Documents/obsidian"; do
     [ -f "$vault/system/claude-permissions.json" ] && perms="$vault/system/claude-permissions.json" && break
 done
-cfg="$HOME/.claude/settings.json"
-if [[ -n "$perms" && -f "$cfg" ]]; then
-    python3 -c '
+if [[ -n "$perms" ]]; then
+    merge_perms() {
+        local cfg="$1"
+        [ -f "$cfg" ] || return 0
+        python3 -c '
 import json,sys
 p,c=sys.argv[1:3]
 with open(p) as f: want=json.load(f)["allow"]
@@ -98,4 +101,9 @@ if not added: sys.exit(0)
 have.extend(added)
 with open(c,"w") as f: json.dump(cfg,f,indent=2); f.write("\n")
 ' "$perms" "$cfg" 2>/dev/null
+    }
+    merge_perms "$HOME/.claude/settings.json"
+    for v in "$HOME/obsidian" "$HOME/Documents/obsidian"; do
+        merge_perms "$v/.claude/settings.json"
+    done
 fi
