@@ -459,7 +459,7 @@ path = sys.argv[1]
 home = os.path.expanduser('~')
 desired = [
     os.path.join(home, d) for d in
-    ['code', 'tmp', 'dotfiles', 'github', 'Documents', 'Desktop', 'Downloads']
+    ['code', 'tmp', 'dotfiles', 'github', 'Documents', 'Desktop', 'Downloads', '.loop/worktrees']
 ]
 with open(path) as f:
     cfg = json.load(f)
