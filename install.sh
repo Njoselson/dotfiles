@@ -374,9 +374,9 @@ if [ -d "$VAULT_DIR/_claude/rules" ]; then
 fi
 
 # Dev-standards rules (PR format, Jira workflow, validation, etc.)
-if [ -d "$DEV_STANDARDS/.claude/rules" ]; then
+if [ -d "$DEV_STANDARDS/.claude/rules/generated" ]; then
     echo "  Rules (dev-standards):"
-    for rule in "$DEV_STANDARDS/.claude/rules"/*.md; do
+    for rule in "$DEV_STANDARDS/.claude/rules/generated"/*.md; do
         [ -f "$rule" ] || continue
         link "$rule" "$HOME/.claude/rules/$(basename "$rule")"
     done
