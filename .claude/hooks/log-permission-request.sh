@@ -76,12 +76,18 @@ if os.path.exists(log_path):
 if count < threshold:
     sys.exit(0)
 
-# Check if we already suggested this pattern
+# Skip a pattern that is already pending, archived (reviewed and rejected or
+# accepted at session close), or already in an allowlist. Without the archive
+# and allowlist checks, clearing the suggestions file makes every pattern come
+# back at the next prompt, because the count above is cumulative.
 already_suggested = False
-if os.path.exists(suggestions_path):
-    with open(suggestions_path) as f:
-        for line in f:
-            if pattern_key in line:
+sys_dir = os.path.dirname(suggestions_path)
+archive_path = os.path.join(sys_dir, '.archive', os.path.basename(suggestions_path))
+allow_paths = [os.path.join(sys_dir, n) for n in ('claude-permissions.json', 'claude-project-permissions.json')]
+for p in [suggestions_path, archive_path] + allow_paths:
+    if os.path.exists(p):
+        with open(p) as f:
+            if pattern_key in f.read():
                 already_suggested = True
                 break
 
