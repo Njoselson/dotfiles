@@ -373,6 +373,28 @@ if [ -d "$VAULT_DIR/_claude/rules" ]; then
     done
 fi
 
+# Vault hooks, agents and scripts (Nate's own Claude flow; the settings template
+# below registers the hooks). Dev-standards items are never linked from here.
+mkdir -p "$HOME/.claude/hooks" "$HOME/.claude/scripts"
+if [ -d "$VAULT_DIR/_claude/hooks" ]; then
+    echo "  Hooks (vault):"
+    for hook in "$VAULT_DIR/_claude/hooks"/*.sh; do
+        [ -f "$hook" ] || continue
+        link "$hook" "$HOME/.claude/hooks/$(basename "$hook")"
+    done
+fi
+if [ -d "$VAULT_DIR/_claude/scripts" ]; then
+    echo "  Scripts (vault):"
+    for script in "$VAULT_DIR/_claude/scripts"/*.sh; do
+        [ -f "$script" ] || continue
+        link "$script" "$HOME/.claude/scripts/$(basename "$script")"
+    done
+fi
+if [ -d "$VAULT_DIR/_claude/agents" ]; then
+    echo "  Agents (vault):"
+    link "$VAULT_DIR/_claude/agents" "$HOME/.claude/agents"
+fi
+
 # Dev-standards rules (PR format, Jira workflow, validation, etc.)
 if [ -d "$DEV_STANDARDS/.claude/rules/generated" ]; then
     echo "  Rules (dev-standards):"
@@ -448,6 +470,50 @@ print(f'    {target_path}: {len(combined)} permissions ({added} added, {removed}
     else
         replace_claude_perms "$VAULT_DIR/.claude/settings.json" "$PERMS_FILE"
     fi
+fi
+
+# Claude Code settings template: portable keys from the vault, set-if-absent.
+# Existing top-level keys win; machine-local keys (model, effortLevel,
+# modelSettings, permissions) are not in the template. PreToolUse hook
+# commands are added to the matching matcher only if missing.
+BASE_FILE="$VAULT_DIR/system/claude-settings-base.json"
+echo "  Settings template:"
+if [ -f "$BASE_FILE" ]; then
+    python3 -c "
+import json, sys
+path, base_path = sys.argv[1:3]
+with open(path) as f:
+    cfg = json.load(f)
+with open(base_path) as f:
+    base = json.load(f)
+added = []
+for k, v in base.items():
+    if k == 'hooks':
+        continue
+    if k not in cfg:
+        cfg[k] = v
+        added.append(k)
+for hook_type, entries in base.get('hooks', {}).items():
+    have = cfg.setdefault('hooks', {}).setdefault(hook_type, [])
+    for entry in entries:
+        match = next((e for e in have if e.get('matcher') == entry.get('matcher')), None)
+        if match is None:
+            have.append(entry)
+            added.append(hook_type + ':' + str(entry.get('matcher')))
+            continue
+        cmds = {h.get('command') for h in match.get('hooks', [])}
+        for h in entry.get('hooks', []):
+            if h.get('command') not in cmds:
+                match.setdefault('hooks', []).append(h)
+                added.append(h.get('command'))
+if added:
+    with open(path, 'w') as f:
+        json.dump(cfg, f, indent=2)
+        f.write('\n')
+print('    added: ' + (', '.join(added) if added else 'nothing (already up to date)'))
+" "$CLAUDE_SETTINGS" "$BASE_FILE"
+else
+    echo "    SKIP: $BASE_FILE not found (vault not cloned yet?)"
 fi
 
 # Claude Code additionalDirectories: allow cd into common work paths.
